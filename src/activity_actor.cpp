@@ -11712,65 +11712,59 @@ std::unique_ptr<activity_actor> fix_wound_activity_actor::deserialize( JsonValue
 
 void gunmod_add_activity_actor::start( player_activity &act, Character & )
 {
-    act.moves_total = moves;
-    act.moves_left = moves;
-    act.name = name;
+    act.moves_total = to_moves<int>( install_duration );
+    act.moves_left = act.moves_total;
 }
 
 void gunmod_add_activity_actor::finish( player_activity &act, Character &who )
 {
     act.set_to_null();
-    // first unpack all of our arguments
-    if( act.values.size() != 4 ) {
-        debugmsg( "Insufficient arguments to ACT_GUNMOD_ADD" );
+    if( !gun_to_mod ) {
+        add_msg( m_bad, _( "Your gun was misplaced during gunmod installation." ) );
+        return;
+    }
+    if( !mod_to_install ) {
+        add_msg( m_bad, _( "Your gunmod was misplaced during gunmod installation." ) );
         return;
     }
 
-    item &gun = *act.targets.at( 0 );
-    item &mod = *act.targets.at( 1 );
-
-    // chance of success (%)
-    const int roll = act.values[1];
-    // chance of damage (%)
-    const int risk = act.values[2];
-
-    // any tool charges used during installation
-    const itype_id tool( act.name );
-    const int qty = act.values[3];
-
-    if( !gun.is_gunmod_compatible( mod ).success() ) {
-        debugmsg( "Invalid arguments in ACT_GUNMOD_ADD" );
+    if( !gun_to_mod->is_gunmod_compatible( *mod_to_install ).success() ) {
+        debugmsg( string_format( _( "gunmod %s is not compatible with gun %s" ), mod_to_install->tname(),
+                                 gun_to_mod->tname() ) );
         return;
     }
 
-    if( !tool.is_empty() && qty > 0 ) {
-        who.use_charges( tool, qty );
+    if( !install_tool.is_empty() && install_tool_charges > 0 ) {
+        who.use_charges( install_tool, install_tool_charges );
     }
 
-    if( rng( 0, 100 ) <= roll ) {
-        add_msg( m_good, _( "You successfully attached the %1$s to your %2$s." ), mod.tname(),
-                 gun.tname() );
-        gun.put_in( who.i_rem( &mod ), pocket_type::MOD );
-        gun.on_contents_changed();
+    if( rng( 0, 100 ) <= success_chance ) {
+        add_msg( m_good, _( "You successfully attached the %1$s to your %2$s." ), mod_to_install->tname(),
+                 gun_to_mod->tname() );
+        gun_to_mod->put_in( *mod_to_install, pocket_type::MOD );
+        // SX2: who.i_rem was called for mod; check if necessary!!
+        gun_to_mod->on_contents_changed();
 
-    } else if( rng( 0, 100 ) <= risk ) {
-        if( gun.inc_damage() ) {
-            // Remove irremovable mods prior to destroying the gun
-            for( item *mod : gun.gunmods() ) {
-                if( mod->is_irremovable() ) {
-                    who.remove_item( *mod );
+    } else if( rng( 0, 100 ) <= damage_chance ) {
+        if( gun_to_mod->inc_damage() ) {
+            // Remove irremovable mods prior to destroying the gun_to_mod
+            for( item *mod_to_install : gun_to_mod->gunmods() ) {
+                if( mod_to_install->is_irremovable() ) {
+                    who.remove_item( *mod_to_install );
                 }
             }
-            add_msg( m_bad, _( "You failed at installing the %s and destroyed your %s!" ), mod.tname(),
-                     gun.tname() );
-            who.i_rem( &gun );
+            add_msg( m_bad, _( "You failed at installing the %s and destroyed your %s!" ),
+                     mod_to_install->tname(),
+                     gun_to_mod->tname() );
+            gun_to_mod.remove_item();
         } else {
-            add_msg( m_bad, _( "You failed at installing the %s and damaged your %s!" ), mod.tname(),
-                     gun.tname() );
+            add_msg( m_bad, _( "You failed at installing the %s and damaged your %s!" ),
+                     mod_to_install->tname(),
+                     gun_to_mod->tname() );
         }
 
     } else {
-        add_msg( m_info, _( "You failed at installing the %s." ), mod.tname() );
+        add_msg( m_info, _( "You failed at installing the %s." ), mod_to_install->tname() );
     }
 }
 
@@ -11778,20 +11772,36 @@ void gunmod_add_activity_actor::serialize( JsonOut &jsout ) const
 {
     jsout.start_object();
 
-    jsout.member( "moves", moves );
-    jsout.member( "name", name );
+    jsout.member( "install_duration", install_duration );
+    jsout.member( "install_tool", install_tool );
+    jsout.member( "gun_to_mod", gun_to_mod );
+    jsout.member( "mod_to_install", mod_to_install );
+    jsout.member( "success_chance", success_chance );
+    jsout.member( "damage_chance", damage_chance );
+    jsout.member( "install_tool_charges", install_tool_charges );
 
     jsout.end_object();
 }
 
 std::unique_ptr<activity_actor> gunmod_add_activity_actor::deserialize( JsonValue &jsin )
 {
-    gunmod_add_activity_actor actor( {}, {} );
+    gunmod_add_activity_actor actor;
 
     JsonObject data = jsin.get_object();
 
-    data.read( "moves", actor.moves );
-    data.read( "name", actor.name );
+    // abort migration entirely for legacy actor; applying a gunmod is easy and safe to restart
+    // REMOVE IN 0.K
+    if( data.has_member( "name" ) ) {
+        return actor.clone();
+    }
+
+    data.read( "install_duration", actor.install_duration );
+    data.read( "install_tool", actor.install_tool );
+    data.read( "gun_to_mod", actor.gun_to_mod );
+    data.read( "mod_to_install", actor.mod_to_install );
+    data.read( "success_chance", actor.success_chance );
+    data.read( "damage_chance", actor.damage_chance );
+    data.read( "install_tool_charges", actor.install_tool_charges );
 
     return actor.clone();
 }

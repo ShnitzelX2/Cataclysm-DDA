@@ -4115,8 +4115,16 @@ class gunmod_add_activity_actor : public activity_actor
 {
     public:
         gunmod_add_activity_actor() = default;
-        gunmod_add_activity_actor( int moves, std::string name ) : moves( moves ),
-            name( std::move( name ) ) {}
+        explicit gunmod_add_activity_actor( time_duration install_duration, itype_id install_tool,
+                                            item_location gun_to_mod, item_location mod_to_install, int success_chance, int damage_chance,
+                                            int install_tool_charges ) :
+            install_duration( install_duration ),
+            install_tool( install_tool ),
+            gun_to_mod( gun_to_mod ),
+            mod_to_install( mod_to_install ),
+            success_chance( success_chance ),
+            damage_chance( damage_chance ),
+            install_tool_charges( install_tool_charges ) {}
 
         const activity_id &get_type() const override {
             static const activity_id ACT_GUNMOD_ADD( "ACT_GUNMOD_ADD" );
@@ -4135,8 +4143,13 @@ class gunmod_add_activity_actor : public activity_actor
         static std::unique_ptr<activity_actor> deserialize( JsonValue &jsin );
 
     private:
-        int moves;
-        std::string name;
+        time_duration install_duration = 0_seconds;
+        itype_id install_tool;
+        item_location gun_to_mod;
+        item_location mod_to_install;
+        int success_chance = 0;
+        int damage_chance = 0;
+        int install_tool_charges = 0;
 };
 
 class toolmod_add_activity_actor : public activity_actor

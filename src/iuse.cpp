@@ -5047,7 +5047,7 @@ std::optional<int> iuse::gunmod_attach( Character *p, item_location &it, const t
             continue;
         }
 
-        p->gunmod_add( *loc, *it );
+        p->gunmod_add( loc, it );
         return 0;
     } while( true );
 }

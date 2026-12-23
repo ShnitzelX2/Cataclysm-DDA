@@ -179,54 +179,48 @@ std::pair<int, int> Character::gunmod_installation_odds( const item_location &gu
     return std::make_pair( roll, risk );
 }
 
-void Character::gunmod_add( item &gun, item &mod )
+void Character::gunmod_add( item_location gun_to_mod, item_location mod_to_install )
 {
-    if( !gun.is_gunmod_compatible( mod ).success() ) {
+    if( !gun_to_mod->is_gunmod_compatible( *mod_to_install ).success() ) {
         debugmsg( "Tried to add incompatible gunmod" );
         return;
     }
 
-    if( !has_item( gun ) && !has_item( mod ) ) {
-        debugmsg( "Tried gunmod installation but mod/gun not in player possession" );
+    if( !has_item( *gun_to_mod ) && !has_item( *mod_to_install ) ) {
+        debugmsg( "Tried gunmod installation but mod_to_install/gun_to_mod not in player possession" );
         return;
     }
 
     // first check at least the minimum requirements are met
-    if( !has_trait( trait_DEBUG_HS ) && !can_use( mod, gun ) ) {
+    if( !has_trait( trait_DEBUG_HS ) && !can_use( *mod_to_install, *gun_to_mod ) ) {
         return;
     }
 
-    itype_id mod_type = mod.typeId();
-    std::string mod_name = mod.tname();
-
-    if( !is_wielding( gun ) && !wield( gun ) ) {
-        add_msg_if_player( _( "You can't wield the %1$s." ), gun.tname() );
+    if( !is_wielding( *gun_to_mod ) && !wield( gun_to_mod ) ) {
+        add_msg_if_player( _( "You can't wield the %1$s." ), gun_to_mod->tname() );
         return;
     }
 
-    // Wielding will create a new gun and/or mod when the item changes location.
+    // the prior wield() call invalidates the original gun_to_mod item_location; update it
     item_location wielded_gun = get_wielded_item();
-    std::vector<item *> mods = items_with( [&mod_type]( const item & it ) {
-        return it.typeId() == mod_type;
-    } );
 
-    if( mods.empty() ) {
-        add_msg_if_player( _( "You no longer have a %s and can't continue crafting." ), mod_name );
+    if( !mod_to_install ) {
+        add_msg_if_player( _( "You no longer have a %s and can't continue crafting." ),
+                           mod_to_install->tname() );
         return;
     }
 
-    item &moved_mod = *mods.front();
     // any (optional) tool charges that are used during installation
-    auto odds = gunmod_installation_odds( wielded_gun, moved_mod );
+    auto odds = gunmod_installation_odds( wielded_gun, *mod_to_install );
     int roll = odds.first;
     int risk = odds.second;
 
     std::string tool;
     int qty = 0;
 
-    if( mod.is_irremovable() ) {
+    if( mod_to_install->is_irremovable() ) {
         if( !query_yn( _( "Permanently install your %1$s in your %2$s?" ),
-                       colorize( moved_mod.tname(), moved_mod.color_in_inventory() ),
+                       colorize( mod_to_install->tname(), mod_to_install->color_in_inventory() ),
                        colorize( wielded_gun->tname(), wielded_gun->color_in_inventory() ) ) ) {
             add_msg_if_player( _( "Never mind." ) );
             return; // player canceled installation
@@ -236,7 +230,7 @@ void Character::gunmod_add( item &gun, item &mod )
     // if chance of success <100% prompt user to continue
     if( roll < 100 ) {
         uilist prompt;
-        prompt.text = string_format( _( "Attach your %1$s to your %2$s?" ), moved_mod.tname(),
+        prompt.text = string_format( _( "Attach your %1$s to your %2$s?" ), mod_to_install->tname(),
                                      wielded_gun->tname() );
 
         std::vector<std::function<void()>> actions;
@@ -273,16 +267,11 @@ void Character::gunmod_add( item &gun, item &mod )
         actions[prompt.ret]();
     }
 
-    const int moves = !has_trait( trait_DEBUG_HS ) ? to_moves<int>
-                      ( moved_mod.type->gunmod->install_time ) : 0;
+    const time_duration install_time = !has_trait( trait_DEBUG_HS ) ?
+                                       mod_to_install->type->gunmod->install_time : 0_seconds;
 
-    assign_activity( gunmod_add_activity_actor( moves, tool ) );
-    activity.targets.emplace_back( wielded_gun );
-    activity.targets.emplace_back( *this, &moved_mod );
-    activity.values.push_back( 0 ); // dummy value
-    activity.values.push_back( roll ); // chance of success (%)
-    activity.values.push_back( risk ); // chance of damage (%)
-    activity.values.push_back( qty ); // tool charges
+    assign_activity( gunmod_add_activity_actor( install_time, itype_id( tool ),
+                     wielded_gun, mod_to_install, roll, risk, qty ) );
 }
 
 bool Character::gunmod_remove( item &gun, item &mod )

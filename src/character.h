@@ -1961,7 +1961,7 @@ class Character : public Creature, public visitable
         bool gunmod_remove( item &gun, item &mod );
 
         /** Starts activity to install gunmod having warned user about any risk of failure or irremovable mods s*/
-        void gunmod_add( item &gun, item &mod );
+        void gunmod_add( item_location gun_to_mod, item_location mod_to_install );
 
         /** Starts activity to install toolmod */
         void toolmod_add( item_location tool, item_location mod );
